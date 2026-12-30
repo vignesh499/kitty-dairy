@@ -3,7 +3,9 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import Sidebar from './Sidebar';
 import { useAuth } from '../../context/AuthContext';
+import { useDiary } from '../../context/DiaryContext';
 import ParticleBackground from '../effects/ParticleBackground';
+import CommandPalette from '../command/CommandPalette';
 
 export function applyUserTheme(prefs = {}) {
   const theme  = prefs.theme  || 'pastel';
@@ -40,20 +42,43 @@ const pageVariants = {
 export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const { user } = useAuth();
+  const { zenMode, setZenMode, setCommandOpen } = useDiary();
   const location = useLocation();
+
+  const isZenActive = zenMode && location.pathname === '/diary';
 
   useEffect(() => {
     applyUserTheme(user?.preferences || {});
   }, [user?.preferences, location.pathname]);
 
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen(v => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setCommandOpen]);
+
+  // Auto-exit Zen mode when leaving the diary page
+  useEffect(() => {
+    if (location.pathname !== '/diary' && zenMode) {
+      setZenMode(false);
+    }
+  }, [location.pathname, zenMode, setZenMode]);
+
   return (
     <div className="flex h-screen overflow-hidden relative">
       {/* Global aesthetic effects */}
       <ParticleBackground />
+      <CommandPalette />
 
-      <Sidebar collapsed={collapsed} setCollapsed={setCollapsed} />
+      {!isZenActive && <Sidebar collapsed={collapsed} setCollapsed={setCollapsed} />}
 
-      <main className="flex-1 overflow-y-auto pt-16 lg:pt-0 relative z-10">
+      <main className={`flex-1 overflow-y-auto relative z-10 ${isZenActive ? 'pt-4' : 'pt-16 lg:pt-0'}`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={location.pathname}

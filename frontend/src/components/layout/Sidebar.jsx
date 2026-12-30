@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BookOpen, Calendar, Plus, Settings, LogOut, Search,
-  ChevronLeft, ChevronRight, Menu, X, Heart
+  ChevronLeft, ChevronRight, Menu, X, BarChart3, Command,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useDiary } from '../../context/DiaryContext';
@@ -14,7 +14,7 @@ const MOODS = ['😊', '😢', '😍', '😤', '😴', '🥳', '😰', '🤔', '
 
 export default function Sidebar({ collapsed, setCollapsed }) {
   const { user, logout } = useAuth();
-  const { calendarDates, selectedDate, setSelectedDate, fetchEntryByDate, fetchCalendarDates, entries } = useDiary();
+  const { calendarDates, selectedDate, setSelectedDate, fetchEntryByDate, fetchCalendarDates, entries, setCommandOpen } = useDiary();
   const navigate = useNavigate();
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [searchQuery, setSearchQuery] = useState('');
@@ -96,23 +96,37 @@ export default function Sidebar({ collapsed, setCollapsed }) {
         </button>
       </div>
 
-      {/* Search */}
+      {/* Search + Quick Command Palette trigger */}
       {!collapsed && (
-        <form onSubmit={handleSearch} className="px-3 mb-4">
-          <div className="relative">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-pink-400" />
-            <input
-              id="sidebar-search"
-              type="text"
-              placeholder="Search entries..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2.5 text-sm bg-white/50 border border-pink-200
-                         rounded-xl placeholder-pink-300 text-purple-700 focus:outline-none
-                         focus:ring-2 focus:ring-pink-200 transition-all"
-            />
-          </div>
-        </form>
+        <div className="px-3 mb-4 space-y-2">
+          <form onSubmit={handleSearch}>
+            <div className="relative">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-pink-400" />
+              <input
+                id="sidebar-search"
+                type="text"
+                placeholder="Search entries..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-white/50 border border-pink-200
+                           rounded-xl placeholder-pink-300 text-purple-700 focus:outline-none
+                           focus:ring-2 focus:ring-pink-200 transition-all"
+              />
+            </div>
+          </form>
+          <button
+            type="button"
+            id="open-command-palette"
+            onClick={() => { setCommandOpen(true); setMobileOpen(false); }}
+            className="w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs
+                       text-purple-400 bg-white/30 hover:bg-white/55 border border-pink-100/80 transition-all"
+          >
+            <span className="flex items-center gap-1.5">
+              <Command size={12} /> Quick Jump
+            </span>
+            <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-white/60 border border-pink-200/70">⌘K</kbd>
+          </button>
+        </div>
       )}
 
       {/* Nav */}
@@ -132,6 +146,14 @@ export default function Sidebar({ collapsed, setCollapsed }) {
         >
           <Calendar size={18} />
           {!collapsed && <span>All Entries</span>}
+        </NavLink>
+        <NavLink
+          to="/insights"
+          id="nav-insights"
+          className={({ isActive }) => `nav-item ${isActive ? 'active' : ''} ${collapsed ? 'justify-center' : ''}`}
+        >
+          <BarChart3 size={18} />
+          {!collapsed && <span>Insights</span>}
         </NavLink>
         <button
           id="nav-new-entry"

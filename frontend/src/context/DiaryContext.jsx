@@ -15,7 +15,23 @@ export const DiaryProvider = ({ children }) => {
   const [selectedDate, setSelectedDate] = useState(() => getLocalDateStr());
   const [loading, setLoading] = useState(false);
   const [entryLoading, setEntryLoading] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [paperStyle, setPaperStyleState] = useState(() => {
+    try {
+      return localStorage.getItem('kitty_paper_style') || 'plain';
+    } catch {
+      return 'plain';
+    }
+  });
   const latestDateReqRef = useRef(0);
+
+  const setPaperStyle = useCallback((style) => {
+    setPaperStyleState(style);
+    try { localStorage.setItem('kitty_paper_style', style); } catch {}
+  }, []);
+
+  const toggleZenMode = useCallback(() => setZenMode(v => !v), []);
 
   const upsertLocalEntry = useCallback((saved) => {
     if (!saved) return;
@@ -149,6 +165,7 @@ export const DiaryProvider = ({ children }) => {
   return (
     <DiaryContext.Provider value={{
       entries, entriesLoaded, currentEntry, calendarDates, selectedDate, loading, entryLoading,
+      zenMode, setZenMode, toggleZenMode, commandOpen, setCommandOpen, paperStyle, setPaperStyle,
       setSelectedDate, fetchEntries, fetchCalendarDates, fetchEntryByDate,
       saveEntry, deleteEntry, searchEntries, setCurrentEntry
     }}>

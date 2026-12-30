@@ -10,6 +10,7 @@ import SignupPage from './pages/auth/SignupPage';
 import PinLockPage from './pages/auth/PinLockPage';
 import DiaryPage from './pages/diary/DiaryPage';
 import EntriesPage from './pages/entries/EntriesPage';
+import InsightsPage from './pages/insights/InsightsPage';
 import SettingsPage from './pages/settings/SettingsPage';
 
 // Pin route guard
@@ -72,6 +73,7 @@ export default function App() {
               <Route index element={<Navigate to="/diary" replace />} />
               <Route path="diary" element={<DiaryPage />} />
               <Route path="entries" element={<EntriesPage />} />
+              <Route path="insights" element={<InsightsPage />} />
               <Route path="settings" element={<SettingsPage />} />
             </Route>
 

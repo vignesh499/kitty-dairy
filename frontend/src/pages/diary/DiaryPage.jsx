@@ -1,7 +1,10 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { format, parseISO } from 'date-fns';
-import { Save, Trash2, ChevronDown, Sparkles, Calendar } from 'lucide-react';
+import {
+  Save, Trash2, ChevronDown, Sparkles, Calendar,
+  Maximize2, Minimize2, Tag, X, Plus,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useDiary } from '../../context/DiaryContext';
 import RichTextEditor from '../../components/editor/RichTextEditor';
@@ -71,11 +74,14 @@ const MOOD_LABELS = {
 export default function DiaryPage() {
   const { user } = useAuth();
   const { selectedDate, currentEntry, entryLoading, fetchEntryByDate, saveEntry, deleteEntry,
-          entries, entriesLoaded, fetchEntries } = useDiary();
+          entries, entriesLoaded, fetchEntries, zenMode, setZenMode, toggleZenMode,
+          paperStyle, setPaperStyle } = useDiary();
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [mood, setMood] = useState('');
+  const [tags, setTags] = useState([]);
+  const [tagInput, setTagInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [editor, setEditor] = useState(null);
@@ -85,6 +91,20 @@ export default function DiaryPage() {
   const loadedDateRef = useRef(null);
 
   const isDark = user?.preferences?.theme === 'dark';
+
+  // Existing tags across all entries for quick 1-click reuse
+  const suggestedTags = useMemo(() => {
+    const counts = new Map();
+    for (const e of entries || []) {
+      for (const t of e.tags || []) {
+        if (t && !tags.includes(t)) counts.set(t, (counts.get(t) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([t]) => t);
+  }, [entries, tags]);
 
   // Fetch entry for selectedDate on mount / refresh if not already loaded for that date
   useEffect(() => {
@@ -104,15 +124,18 @@ export default function DiaryPage() {
       setTitle(currentEntry.title || '');
       setContent(currentEntry.content || '');
       setMood(currentEntry.mood || '');
+      setTags(Array.isArray(currentEntry.tags) ? currentEntry.tags : []);
     } else if (!entryLoading) {
       setTitle('');
       setContent('');
       setMood('');
+      setTags([]);
     }
+    setTagInput('');
     setIsDirty(false);
   }, [currentEntry, selectedDate, entryLoading]);
 
-  // Fetch all entries once on mount (needed for OnThisDay & Streak)
+  // Fetch all entries once on mount (needed for OnThisDay, Streak, & tag suggestions)
   useEffect(() => {
     if (!entriesLoaded) fetchEntries();
   }, [entriesLoaded, fetchEntries]);
@@ -122,7 +145,7 @@ export default function DiaryPage() {
     savingRef.current = true;
     setSaving(true);
     try {
-      await saveEntry({ date: selectedDate, title, content, mood });
+      await saveEntry({ date: selectedDate, title, content, mood, tags });
       setIsDirty(false);
       if (!isAutoSave) toast.success('Entry saved! 💖');
       else toast.success('Auto-saved ✨', { duration: 1500, icon: '💾' });
@@ -136,7 +159,7 @@ export default function DiaryPage() {
       savingRef.current = false;
       setSaving(false);
     }
-  }, [selectedDate, title, content, mood, saveEntry]);
+  }, [selectedDate, title, content, mood, tags, saveEntry]);
 
   // Auto-save logic (every 30 seconds when dirty and non-empty or editing existing entry)
   useEffect(() => {
@@ -144,6 +167,7 @@ export default function DiaryPage() {
     const hasContent =
       title.trim().length > 0 ||
       mood.length > 0 ||
+      tags.length > 0 ||
       content.replace(/<[^>]+>/g, '').trim().length > 0 ||
       content.includes('<img');
     if (!hasContent && !currentEntry?._id) return;
@@ -152,21 +176,39 @@ export default function DiaryPage() {
       handleSave(true);
     }, 30000);
     return () => clearTimeout(autoSaveRef.current);
-  }, [isDirty, content, title, mood, currentEntry?._id, handleSave]);
+  }, [isDirty, content, title, mood, tags, currentEntry?._id, handleSave]);
 
-  // Keyboard shortcut: Ctrl+S / Cmd+S to save instantly
+  // Keyboard shortcuts: Ctrl+S / Cmd+S to save, Esc to exit Zen Focus Mode
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSave(false);
+      } else if (e.key === 'Escape' && zenMode) {
+        setZenMode(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSave]);
+  }, [handleSave, zenMode, setZenMode]);
 
   const markDirty = useCallback(() => setIsDirty(true), []);
+
+  const addTag = useCallback((raw) => {
+    const clean = String(raw || '').trim().replace(/^#+/, '').toLowerCase().slice(0, 24);
+    if (!clean) return;
+    setTags(prev => {
+      if (prev.includes(clean) || prev.length >= 15) return prev;
+      setIsDirty(true);
+      return [...prev, clean];
+    });
+    setTagInput('');
+  }, []);
+
+  const removeTag = useCallback((t) => {
+    setTags(prev => prev.filter(x => x !== t));
+    setIsDirty(true);
+  }, []);
 
   const handleMoodSelect = useCallback((m) => {
     const next = mood === m ? '' : m;
@@ -208,8 +250,8 @@ export default function DiaryPage() {
   };
 
   return (
-    <div className="min-h-screen p-4 lg:p-6">
-      <div className="max-w-4xl mx-auto">
+    <div className="min-h-screen p-4 lg:p-6 transition-all duration-300">
+      <div className={`mx-auto transition-all duration-300 ${zenMode ? 'max-w-3xl pt-2' : 'max-w-4xl'}`}>
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: -20 }}
@@ -226,12 +268,24 @@ export default function DiaryPage() {
                 )}
               </div>
               <h1 className="text-2xl font-bold font-playfair text-purple-800">
-                {greetingEmoji()} {currentEntry ? 'Edit Entry' : 'New Entry'}
+                {zenMode ? '🌿 Focus Mode' : `${greetingEmoji()} ${currentEntry ? 'Edit Entry' : 'New Entry'}`}
               </h1>
             </div>
 
             <div className="flex items-center gap-2">
-              {currentEntry?._id && (
+              <motion.button
+                id="zen-mode-btn"
+                type="button"
+                onClick={toggleZenMode}
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
+                title={zenMode ? 'Exit Focus Mode (Esc)' : 'Enter Focus Mode'}
+                className={`btn-ghost flex items-center gap-1.5 text-sm ${zenMode ? 'bg-pink-100/70 text-pink-600' : ''}`}
+              >
+                {zenMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                <span className="hidden sm:inline">{zenMode ? 'Exit Zen' : 'Zen'}</span>
+              </motion.button>
+              {!zenMode && currentEntry?._id && (
                 <motion.button
                   id="delete-entry-btn"
                   onClick={handleDelete}
@@ -264,8 +318,8 @@ export default function DiaryPage() {
           </div>
         </motion.div>
 
-        {/* On This Day — user's own memories */}
-        <OnThisDay entries={entries} />
+        {/* On This Day — user's own memories (hidden in Zen mode) */}
+        {!zenMode && <OnThisDay entries={entries} />}
 
         {/* Editor Card */}
         <motion.div
@@ -444,11 +498,76 @@ export default function DiaryPage() {
             content={content}
             onChange={(html) => { setContent(html); markDirty(); }}
             onEditorReady={setEditor}
+            paperStyle={paperStyle}
           />
 
-          {/* Footer hints */}
+          {/* Tags row */}
+          {!zenMode && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Tag size={13} className="text-pink-400 flex-shrink-0" />
+              {tags.map(t => (
+                <span
+                  key={t}
+                  className="tag flex items-center gap-1 pr-1.5"
+                >
+                  #{t}
+                  <button
+                    type="button"
+                    onClick={() => removeTag(t)}
+                    className="hover:text-rose-500 transition-colors"
+                    aria-label={`Remove tag ${t}`}
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addTag(tagInput);
+                }}
+                className="inline-flex items-center gap-1"
+              >
+                <input
+                  id="entry-tag-input"
+                  type="text"
+                  value={tagInput}
+                  onChange={e => {
+                    const v = e.target.value;
+                    if (v.includes(',')) {
+                      v.split(',').forEach(part => addTag(part));
+                    } else {
+                      setTagInput(v);
+                    }
+                  }}
+                  onBlur={() => { if (tagInput.trim()) addTag(tagInput); }}
+                  placeholder={tags.length === 0 ? 'Add tags (travel, friends)...' : 'Add tag...'}
+                  maxLength={24}
+                  className="text-xs px-2.5 py-1 rounded-full bg-white/50 border border-pink-100
+                             focus:border-pink-300 focus:outline-none text-purple-700 placeholder-pink-300 w-40"
+                />
+              </form>
+              {suggestedTags.length > 0 && tags.length < 15 && (
+                <div className="flex items-center gap-1 flex-wrap">
+                  {suggestedTags.slice(0, 4).map(t => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => addTag(t)}
+                      className="text-[11px] px-2 py-0.5 rounded-full border border-dashed border-pink-200
+                                 text-purple-400 hover:text-pink-500 hover:border-pink-400 transition-colors flex items-center gap-0.5"
+                    >
+                      <Plus size={9} />{t}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Footer hints + Paper Texture picker */}
           <div className="flex items-center justify-between flex-wrap gap-2 text-xs text-purple-300">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
               <span>
                 {entryLoading
                   ? 'Loading entry...'
@@ -459,10 +578,30 @@ export default function DiaryPage() {
               {wordCount > 0 && (
                 <span>· {wordCount} {wordCount === 1 ? 'word' : 'words'}</span>
               )}
+              <div className="inline-flex items-center gap-1 ml-1">
+                {[
+                  { id: 'plain', label: 'Plain' },
+                  { id: 'lined', label: 'Lined' },
+                  { id: 'dots', label: 'Dots' },
+                ].map(p => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setPaperStyle(p.id)}
+                    className={`px-2 py-0.5 rounded-full text-[11px] transition-all border ${
+                      paperStyle === p.id
+                        ? 'bg-pink-100 text-pink-600 border-pink-300 font-semibold'
+                        : 'border-transparent hover:bg-pink-50/70 text-purple-400'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <span className="flex items-center gap-1">
               <Sparkles size={11} />
-              Auto-saves every 30s · Ctrl/⌘+S
+              {zenMode ? 'Press Esc to exit Zen · Ctrl/⌘+S' : 'Auto-saves every 30s · Ctrl/⌘+S'}
             </span>
           </div>
         </motion.div>

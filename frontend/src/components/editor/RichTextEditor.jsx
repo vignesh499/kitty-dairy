@@ -54,7 +54,7 @@ const ToolbarButton = ({ onClick, active, title, children, disabled }) => (
   </button>
 );
 
-export default function RichTextEditor({ content, onChange, onEditorReady }) {
+export default function RichTextEditor({ content, onChange, onEditorReady, paperStyle = 'plain' }) {
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: false }),
@@ -268,9 +268,10 @@ export default function RichTextEditor({ content, onChange, onEditorReady }) {
 
       {/* Editor Area */}
       <div
-        className="bg-white/50 backdrop-blur-sm rounded-xl border border-pink-100 min-h-[400px]
+        className={`bg-white/50 backdrop-blur-sm rounded-xl border border-pink-100 min-h-[400px]
                    focus-within:border-pink-300 focus-within:ring-2 focus-within:ring-pink-100
-                   transition-all duration-200 overflow-hidden"
+                   transition-all duration-200 overflow-hidden
+                   ${paperStyle === 'lined' ? 'paper-lined' : paperStyle === 'dots' ? 'paper-dots' : ''}`}
       >
         <EditorContent editor={editor} className="h-full" />
       </div>

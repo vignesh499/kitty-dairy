@@ -4,6 +4,41 @@ const DiaryEntry = require('../models/DiaryEntry');
 
 const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const normalizeTags = (tags) => {
+  if (!Array.isArray(tags)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of tags) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim().replace(/^#+/, '').toLowerCase().slice(0, 24);
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+      if (out.length >= 15) break;
+    }
+  }
+  return out;
+};
+
+const countWordsFromHtml = (html) => {
+  if (!html || typeof html !== 'string') return 0;
+  const text = html.replace(/<img[^>]*>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').trim();
+  if (!text) return 0;
+  return text.split(/\s+/).filter(Boolean).length;
+};
+
+const countPhotosFromHtml = (html) => {
+  if (!html || typeof html !== 'string') return 0;
+  const matches = html.match(/<img\b/gi);
+  return matches ? matches.length : 0;
+};
+
+const shiftDateStr = (dateStr, deltaDays) => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+};
+
 const handleEntryError = (res, error, context) => {
   console.error(`${context}:`, error);
 
@@ -31,7 +66,7 @@ const handleEntryError = (res, error, context) => {
 // @access  Private
 const getEntries = async (req, res) => {
   try {
-    const { month, year, search, includeContent } = req.query;
+    const { month, year, search, mood, tag, includeContent } = req.query;
     let query = { userId: req.user.id };
 
     // Filter by month/year
@@ -42,12 +77,23 @@ const getEntries = async (req, res) => {
       query.date = { $regex: `^${escapeRegex(year)}` };
     }
 
-    // Search by title or content (escape special regex chars so '(' or '[' never 500s)
+    // Filter by mood
+    if (mood && String(mood).trim()) {
+      query.mood = String(mood).trim();
+    }
+
+    // Filter by tag
+    if (tag && String(tag).trim()) {
+      query.tags = String(tag).trim().replace(/^#+/, '').toLowerCase();
+    }
+
+    // Search by title, content, or tags (escape special regex chars so '(' or '[' never 500s)
     if (search && String(search).trim()) {
       const safeSearch = escapeRegex(String(search).trim());
       query.$or = [
         { title: { $regex: safeSearch, $options: 'i' } },
         { content: { $regex: safeSearch, $options: 'i' } },
+        { tags: { $regex: safeSearch, $options: 'i' } },
       ];
     }
 
@@ -142,7 +188,7 @@ const createEntry = async (req, res) => {
       title: typeof title === 'string' ? title.slice(0, 200) : '',
       content: typeof content === 'string' ? content : '',
       mood: typeof mood === 'string' ? mood : '',
-      tags: Array.isArray(tags) ? tags : [],
+      tags: normalizeTags(tags),
       fontFamily: typeof fontFamily === 'string' ? fontFamily : '',
       fontSize: Number.isFinite(Number(fontSize)) ? Number(fontSize) : 16,
       backgroundStyle: typeof backgroundStyle === 'string' ? backgroundStyle : '',
@@ -174,7 +220,7 @@ const updateEntry = async (req, res) => {
     if (title !== undefined) entry.title = typeof title === 'string' ? title.slice(0, 200) : '';
     if (content !== undefined) entry.content = typeof content === 'string' ? content : '';
     if (mood !== undefined) entry.mood = typeof mood === 'string' ? mood : '';
-    if (tags !== undefined) entry.tags = Array.isArray(tags) ? tags : [];
+    if (tags !== undefined) entry.tags = normalizeTags(tags);
     if (fontFamily !== undefined) entry.fontFamily = typeof fontFamily === 'string' ? fontFamily : '';
     if (fontSize !== undefined && Number.isFinite(Number(fontSize))) entry.fontSize = Number(fontSize);
     if (backgroundStyle !== undefined) entry.backgroundStyle = typeof backgroundStyle === 'string' ? backgroundStyle : '';
@@ -228,4 +274,110 @@ const getEntryDates = async (req, res) => {
   }
 };
 
-module.exports = { getEntries, getEntry, getEntryByDate, createEntry, updateEntry, deleteEntry, getEntryDates };
+// @desc    Get analytics & Year-in-Pixels stats for current user
+// @route   GET /api/entries/stats
+// @access  Private
+const getStats = async (req, res) => {
+  try {
+    const entries = await DiaryEntry.find({ userId: req.user.id })
+      .sort({ date: 1 })
+      .select('date mood tags content -_id')
+      .lean();
+
+    const moodMap = new Map();
+    const tagMap = new Map();
+    const dayOfWeekCounts = [0, 0, 0, 0, 0, 0, 0]; // Sun..Sat
+    const yearSet = new Set();
+    const dateSet = new Set();
+    const heatmap = [];
+
+    let totalWords = 0;
+    let totalPhotos = 0;
+
+    for (const e of entries) {
+      if (!e.date || !/^\d{4}-\d{2}-\d{2}$/.test(e.date)) continue;
+      const wordCount = countWordsFromHtml(e.content);
+      const photoCount = countPhotosFromHtml(e.content);
+      totalWords += wordCount;
+      totalPhotos += photoCount;
+
+      dateSet.add(e.date);
+      yearSet.add(Number(e.date.slice(0, 4)));
+
+      const [y, m, d] = e.date.split('-').map(Number);
+      const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      dayOfWeekCounts[dow] += 1;
+
+      if (e.mood) {
+        moodMap.set(e.mood, (moodMap.get(e.mood) || 0) + 1);
+      }
+      if (Array.isArray(e.tags)) {
+        for (const t of e.tags) {
+          if (t) tagMap.set(t, (tagMap.get(t) || 0) + 1);
+        }
+      }
+
+      heatmap.push({ date: e.date, mood: e.mood || '', wordCount });
+    }
+
+    // Compute longest streak across all dates
+    const sortedDates = Array.from(dateSet).sort();
+    let longestStreak = 0;
+    let run = 0;
+    let prev = null;
+    for (const dt of sortedDates) {
+      if (prev && shiftDateStr(prev, 1) === dt) {
+        run += 1;
+      } else {
+        run = 1;
+      }
+      if (run > longestStreak) longestStreak = run;
+      prev = dt;
+    }
+
+    // Compute current streak relative to client's local "today" if provided
+    const todayParam = typeof req.query.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.today)
+      ? req.query.today
+      : new Date().toISOString().slice(0, 10);
+
+    let currentStreak = 0;
+    const yesterday = shiftDateStr(todayParam, -1);
+    let cursor = dateSet.has(todayParam) ? todayParam : (dateSet.has(yesterday) ? yesterday : null);
+    while (cursor && dateSet.has(cursor)) {
+      currentStreak += 1;
+      cursor = shiftDateStr(cursor, -1);
+    }
+
+    const moodCounts = Array.from(moodMap.entries())
+      .map(([mood, count]) => ({ mood, count }))
+      .sort((a, b) => b.count - a.count);
+
+    const tagCounts = Array.from(tagMap.entries())
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count);
+
+    const years = Array.from(yearSet).sort((a, b) => b - a);
+    const currentYear = Number(todayParam.slice(0, 4));
+    if (!years.includes(currentYear)) years.unshift(currentYear);
+
+    res.json({
+      success: true,
+      stats: {
+        totalEntries: heatmap.length,
+        totalWords,
+        totalPhotos,
+        currentStreak,
+        longestStreak,
+        moodCounts,
+        tagCounts,
+        dayOfWeekCounts,
+        heatmap,
+        years,
+      },
+    });
+  } catch (error) {
+    return handleEntryError(res, error, 'Get stats error');
+  }
+};
+
+module.exports = { getEntries, getEntry, getEntryByDate, createEntry, updateEntry, deleteEntry, getEntryDates, getStats };

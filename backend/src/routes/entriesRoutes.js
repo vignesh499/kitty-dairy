@@ -8,6 +8,7 @@ const {
   updateEntry,
   deleteEntry,
   getEntryDates,
+  getStats,
 } = require('../controllers/entriesController');
 const { protect } = require('../middleware/auth');
 
@@ -24,6 +25,7 @@ const entryValidation = [
 // All routes are protected
 router.use(protect);
 
+router.get('/stats', getStats);
 router.get('/dates', getEntryDates);
 router.get('/date/:date', getEntryByDate);
 router.get('/', getEntries);

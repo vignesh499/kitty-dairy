@@ -64,6 +64,7 @@ export const entriesAPI = {
   getById: (id) => api.get(`/entries/${id}`),
   getByDate: (date) => api.get(`/entries/date/${date}`),
   getDates: (params) => api.get('/entries/dates', { params }),
+  getStats: (params) => api.get('/entries/stats', { params }),
   create: (data) => api.post('/entries', data),
   update: (id, data) => api.put(`/entries/${id}`, data),
   delete: (id) => api.delete(`/entries/${id}`),

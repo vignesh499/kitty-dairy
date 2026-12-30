@@ -469,6 +469,42 @@ body[data-theme="dark"] ::-webkit-scrollbar-thumb { background: linear-gradient(
 
 .sparkle { animation: sparkle 1.5s ease-in-out infinite; }
 
+/* ─── Paper Textures (Editor) ─────────────────────────────────────────────── */
+.paper-lined {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 28px,
+    rgba(244, 114, 182, 0.16) 28px,
+    rgba(244, 114, 182, 0.16) 29px
+  );
+  background-position: 0 14px;
+}
+
+.paper-dots {
+  background-image: radial-gradient(rgba(192, 132, 252, 0.32) 1.15px, transparent 1.15px);
+  background-size: 20px 20px;
+}
+
+body[data-theme="dark"] .paper-lined {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 28px,
+    rgba(196, 181, 253, 0.12) 28px,
+    rgba(196, 181, 253, 0.12) 29px
+  );
+}
+
+body[data-theme="dark"] .paper-dots {
+  background-image: radial-gradient(rgba(196, 181, 253, 0.22) 1.15px, transparent 1.15px);
+}
+
+body[data-theme="dark"] .tag {
+  background: rgba(244, 114, 182, 0.18);
+  color: #f9a8d4;
+}
+
 /* ─── Page Background ─────────────────────────────────────────────────────── */
 .diary-bg {
   background: var(--bg-primary);
