@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 import { Eye, EyeOff, Heart, Stars } from 'lucide-react';
+import ParticleBackground from '../../components/effects/ParticleBackground';
 
 export default function SignupPage() {
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
@@ -22,7 +23,7 @@ export default function SignupPage() {
       toast.success(`Welcome, ${form.name}! Your diary is ready 💖`);
       navigate('/diary');
     } catch (err) {
-      const errorMsg = err.response?.data?.message || err.response?.data?.errors?.[0]?.msg || err.message || 'Signup failed. Please try again.';
+      const errorMsg = err.response?.data?.message || err.response?.data?.errors?.[0]?.msg || err.friendlyMessage || err.message || 'Signup failed. Please try again.';
       toast.error(errorMsg);
     } finally {
       setLoading(false);
@@ -31,8 +32,7 @@ export default function SignupPage() {
 
   return (
     <div className="diary-bg flex items-center justify-center min-h-screen p-4">
-      <div className="fixed top-10 right-20 w-72 h-72 bg-purple-200/30 rounded-full blur-3xl pointer-events-none" />
-      <div className="fixed bottom-10 left-10 w-64 h-64 bg-pink-200/30 rounded-full blur-3xl pointer-events-none" />
+      <ParticleBackground />
 
       <motion.div
         initial={{ opacity: 0, y: 30 }}

@@ -8,6 +8,7 @@ import { HexColorPicker } from 'react-colorful';
 import { useDiary } from '../../context/DiaryContext';
 import { applyUserTheme } from '../../components/layout/AppLayout';
 import { CURSOR_STYLES, CURSOR_COLORS, CursorSVG, loadCursorPrefs, saveCursorPrefs } from '../../components/effects/cursorConfig';
+import { compressImage } from '../../utils/compressImage';
 
 /* ─────────────────────────────────────────────────────────────
    Static data
@@ -112,7 +113,9 @@ const PinSection = memo(({ isDark }) => {
       await authAPI.setPin(pin);
       toast.success('PIN set successfully! 🔐');
       setPin(''); setConfirmPin('');
-    } catch { toast.error('Failed to set PIN.'); }
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.friendlyMessage || 'Failed to set PIN.');
+    }
   };
 
   return (
@@ -208,13 +211,18 @@ export default function SettingsPage() {
     return () => applyUserTheme(user?.preferences || {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleImageUpload = (e) => {
-    const file = e.target.files[0];
+  const handleImageUpload = async (e) => {
+    const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5MB'); return; }
-    const reader = new FileReader();
-    reader.onload = () => setBgImage(reader.result);
-    reader.readAsDataURL(file);
+    if (!file.type.startsWith('image/')) { toast.error('Please choose an image file.'); return; }
+    if (file.size > 15 * 1024 * 1024) { toast.error('Image must be under 15MB'); return; }
+    try {
+      const compressed = await compressImage(file, { maxWidth: 1600, maxHeight: 1600, quality: 0.78 });
+      setBgImage(compressed);
+      toast.success('Background ready! Remember to click Save Appearance 💖');
+    } catch {
+      toast.error('Could not load image.');
+    }
   };
 
   const handleSavePreferences = async () => {
@@ -222,8 +230,11 @@ export default function SettingsPage() {
     try {
       await updatePreferences({ theme, backgroundType: bgType, backgroundColor: bgColor, backgroundGradient: bgGradient, backgroundImage: bgImage, fontFamily, fontSize });
       toast.success('Preferences saved! 💖');
-    } catch { toast.error('Failed to save preferences.'); }
-    finally { setSaving(false); }
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.friendlyMessage || 'Failed to save preferences.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleExportPDF = async () => {
@@ -231,10 +242,10 @@ export default function SettingsPage() {
     try {
       const { default: jsPDF } = await import('jspdf');
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const { data } = await entriesAPI.getAll();
+      const { data } = await entriesAPI.getAll({ includeContent: true });
       doc.setFont('helvetica');
       doc.setFontSize(24); doc.setTextColor(160, 90, 180);
-      doc.text("Kitty's Diary 💖", 20, 25);
+      doc.text("Kitty's Diary", 20, 25);
       doc.setFontSize(10); doc.setTextColor(130, 100, 160);
       doc.text(`Exported on ${new Date().toLocaleDateString()}`, 20, 35);
       doc.line(20, 40, 190, 40);
@@ -242,18 +253,32 @@ export default function SettingsPage() {
       for (const entry of data.entries) {
         if (y > 260) { doc.addPage(); y = 20; }
         doc.setFontSize(14); doc.setTextColor(180, 80, 160);
-        doc.text(entry.date + (entry.mood ? ` ${entry.mood}` : ''), 20, y); y += 6;
+        doc.text(entry.date, 20, y); y += 6;
         if (entry.title) { doc.setFontSize(12); doc.setTextColor(100, 60, 140); doc.text(entry.title, 20, y); y += 7; }
         doc.setFontSize(10); doc.setTextColor(80, 60, 100);
-        const stripped = (entry.content || '').replace(/<[^>]+>/g, '').slice(0, 400);
+        const stripped = (entry.content || '')
+          .replace(/<img[^>]*>/gi, '[Photo] ')
+          .replace(/<\/p>|<br\s*\/?>/gi, '\n')
+          .replace(/<[^>]+>/g, '')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
         const lines = doc.splitTextToSize(stripped || '(No content)', 170);
-        doc.text(lines, 20, y); y += lines.length * 5 + 8;
+        for (const line of lines) {
+          if (y > 275) { doc.addPage(); y = 20; }
+          doc.text(line, 20, y);
+          y += 5;
+        }
+        y += 5;
         doc.setDrawColor(220, 180, 220); doc.line(20, y, 190, y); y += 8;
       }
       doc.save('kittys-diary.pdf');
       toast.success('Diary exported as PDF! 📄');
-    } catch (err) { console.error(err); toast.error('Export failed.'); }
-    finally { setExportLoading(false); }
+    } catch (err) {
+      console.error(err);
+      toast.error(err.response?.data?.message || err.friendlyMessage || 'Export failed.');
+    } finally {
+      setExportLoading(false);
+    }
   };
 
   return (

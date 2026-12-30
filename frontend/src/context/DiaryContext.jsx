@@ -1,26 +1,66 @@
-import { createContext, useContext, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useRef } from 'react';
 import { entriesAPI } from '../api';
 import toast from 'react-hot-toast';
 
 const DiaryContext = createContext(null);
 
+const getLocalDateStr = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 export const DiaryProvider = ({ children }) => {
   const [entries, setEntries] = useState([]);
+  const [entriesLoaded, setEntriesLoaded] = useState(false);
   const [currentEntry, setCurrentEntry] = useState(null);
   const [calendarDates, setCalendarDates] = useState([]);
-  const [selectedDate, setSelectedDate] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  });
+  const [selectedDate, setSelectedDate] = useState(() => getLocalDateStr());
   const [loading, setLoading] = useState(false);
+  const [entryLoading, setEntryLoading] = useState(false);
+  const latestDateReqRef = useRef(0);
+
+  const upsertLocalEntry = useCallback((saved) => {
+    if (!saved) return;
+    // Update calendar dates with latest mood
+    setCalendarDates(prev => {
+      const idx = prev.findIndex(e => e.date === saved.date);
+      if (idx >= 0) {
+        const next = prev.slice();
+        next[idx] = { date: saved.date, mood: saved.mood || '' };
+        return next;
+      }
+      return [...prev, { date: saved.date, mood: saved.mood || '' }];
+    });
+    // Update entries summary list so Streak, On This Day, and All Entries stay fresh
+    const summary = {
+      _id: saved._id,
+      date: saved.date,
+      title: saved.title,
+      mood: saved.mood,
+      tags: saved.tags || [],
+      createdAt: saved.createdAt,
+      updatedAt: saved.updatedAt,
+    };
+    setEntries(prev => {
+      const idx = prev.findIndex(e => e._id === saved._id || e.date === saved.date);
+      if (idx >= 0) {
+        const next = prev.slice();
+        next[idx] = summary;
+        return next;
+      }
+      return [summary, ...prev].sort((a, b) => (a.date < b.date ? 1 : -1));
+    });
+  }, []);
 
   const fetchEntries = useCallback(async (params = {}) => {
     try {
       setLoading(true);
       const { data } = await entriesAPI.getAll(params);
-      setEntries(data.entries);
+      setEntries(data.entries || []);
+      if (!params.search && !params.month && !params.year) {
+        setEntriesLoaded(true);
+      }
     } catch (err) {
       console.error(err);
+      toast.error(err.response?.data?.message || err.friendlyMessage || 'Could not load entries.');
     } finally {
       setLoading(false);
     }
@@ -29,58 +69,66 @@ export const DiaryProvider = ({ children }) => {
   const fetchCalendarDates = useCallback(async (month, year) => {
     try {
       const { data } = await entriesAPI.getDates({ month, year });
-      setCalendarDates(data.entries);
+      setCalendarDates(data.entries || []);
     } catch (err) {
       console.error(err);
     }
   }, []);
 
   const fetchEntryByDate = useCallback(async (date) => {
+    const reqId = ++latestDateReqRef.current;
     try {
-      setLoading(true);
+      setEntryLoading(true);
       const { data } = await entriesAPI.getByDate(date);
+      // Ignore stale responses if the user clicked another date rapidly
+      if (reqId !== latestDateReqRef.current) return null;
       setCurrentEntry(data.entry);
       return data.entry;
     } catch (err) {
+      if (reqId !== latestDateReqRef.current) return null;
       console.error(err);
+      toast.error(err.response?.data?.message || err.friendlyMessage || 'Could not load entry.');
       return null;
     } finally {
-      setLoading(false);
+      if (reqId === latestDateReqRef.current) {
+        setEntryLoading(false);
+      }
     }
   }, []);
 
   const saveEntry = useCallback(async (entryData) => {
     try {
-      if (currentEntry?._id) {
+      // Only treat currentEntry as existing when it matches the date being saved
+      const matchesCurrent = currentEntry?._id && currentEntry.date === entryData.date;
+      if (matchesCurrent) {
         const { data } = await entriesAPI.update(currentEntry._id, entryData);
         setCurrentEntry(data.entry);
-        // Update calendar dates
-        setCalendarDates(prev => prev.some(e => e.date === entryData.date)
-          ? prev
-          : [...prev, { date: entryData.date, mood: entryData.mood }]);
+        upsertLocalEntry(data.entry);
         return { success: true, entry: data.entry };
       } else {
         const { data } = await entriesAPI.create(entryData);
         setCurrentEntry(data.entry);
-        setCalendarDates(prev => [...prev, { date: entryData.date, mood: entryData.mood }]);
+        upsertLocalEntry(data.entry);
         return { success: true, entry: data.entry };
       }
     } catch (err) {
       if (err.response?.status === 409 && err.response?.data?.entryId) {
-        // Entry exists — update it
         const { data } = await entriesAPI.update(err.response.data.entryId, entryData);
         setCurrentEntry(data.entry);
+        upsertLocalEntry(data.entry);
         return { success: true, entry: data.entry };
       }
       throw err;
     }
-  }, [currentEntry]);
+  }, [currentEntry, upsertLocalEntry]);
 
   const deleteEntry = useCallback(async (id) => {
     await entriesAPI.delete(id);
-    const deletedEntry = currentEntry;
+    const deletedDate = currentEntry?.date;
     setCurrentEntry(null);
-    setCalendarDates(prev => prev.filter(e => e.date !== deletedEntry?.date));
+    if (deletedDate) {
+      setCalendarDates(prev => prev.filter(e => e.date !== deletedDate));
+    }
     setEntries(prev => prev.filter(e => e._id !== id));
     toast.success('Entry deleted.');
   }, [currentEntry]);
@@ -89,7 +137,10 @@ export const DiaryProvider = ({ children }) => {
     try {
       setLoading(true);
       const { data } = await entriesAPI.getAll({ search });
-      setEntries(data.entries);
+      setEntries(data.entries || []);
+    } catch (err) {
+      console.error(err);
+      toast.error(err.response?.data?.message || err.friendlyMessage || 'Search failed.');
     } finally {
       setLoading(false);
     }
@@ -97,7 +148,7 @@ export const DiaryProvider = ({ children }) => {
 
   return (
     <DiaryContext.Provider value={{
-      entries, currentEntry, calendarDates, selectedDate, loading,
+      entries, entriesLoaded, currentEntry, calendarDates, selectedDate, loading, entryLoading,
       setSelectedDate, fetchEntries, fetchCalendarDates, fetchEntryByDate,
       saveEntry, deleteEntry, searchEntries, setCurrentEntry
     }}>

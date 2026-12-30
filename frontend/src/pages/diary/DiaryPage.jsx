@@ -70,8 +70,8 @@ const MOOD_LABELS = {
 
 export default function DiaryPage() {
   const { user } = useAuth();
-  const { selectedDate, currentEntry, fetchEntryByDate, saveEntry, deleteEntry,
-          entries, fetchEntries } = useDiary();
+  const { selectedDate, currentEntry, entryLoading, fetchEntryByDate, saveEntry, deleteEntry,
+          entries, entriesLoaded, fetchEntries } = useDiary();
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -81,36 +81,90 @@ export default function DiaryPage() {
   const [editor, setEditor] = useState(null);
   const [showMoreMoods, setShowMoreMoods] = useState(false);
   const autoSaveRef = useRef(null);
+  const savingRef = useRef(false);
+  const loadedDateRef = useRef(null);
 
   const isDark = user?.preferences?.theme === 'dark';
 
-  // Load entry when selectedDate or currentEntry changes
+  // Fetch entry for selectedDate on mount / refresh if not already loaded for that date
   useEffect(() => {
-    if (currentEntry) {
+    if (!selectedDate) return;
+    if (currentEntry?.date === selectedDate) {
+      loadedDateRef.current = selectedDate;
+      return;
+    }
+    if (loadedDateRef.current === selectedDate) return;
+    loadedDateRef.current = selectedDate;
+    fetchEntryByDate(selectedDate);
+  }, [selectedDate, currentEntry?.date, fetchEntryByDate]);
+
+  // Load entry fields when selectedDate or currentEntry changes
+  useEffect(() => {
+    if (currentEntry && currentEntry.date === selectedDate) {
       setTitle(currentEntry.title || '');
       setContent(currentEntry.content || '');
       setMood(currentEntry.mood || '');
-    } else {
+    } else if (!entryLoading) {
       setTitle('');
       setContent('');
       setMood('');
     }
     setIsDirty(false);
-  }, [currentEntry, selectedDate]);
+  }, [currentEntry, selectedDate, entryLoading]);
 
-  // Fetch all entries once on mount (needed for OnThisDay)
+  // Fetch all entries once on mount (needed for OnThisDay & Streak)
   useEffect(() => {
-    if (!entries || entries.length === 0) fetchEntries();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!entriesLoaded) fetchEntries();
+  }, [entriesLoaded, fetchEntries]);
 
-  // Auto-save logic (every 30 seconds when dirty)
+  const handleSave = useCallback(async (isAutoSave = false) => {
+    if (!selectedDate || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await saveEntry({ date: selectedDate, title, content, mood });
+      setIsDirty(false);
+      if (!isAutoSave) toast.success('Entry saved! 💖');
+      else toast.success('Auto-saved ✨', { duration: 1500, icon: '💾' });
+    } catch (err) {
+      const msg =
+        err.response?.data?.message ||
+        err.friendlyMessage ||
+        'Failed to save entry. Please try again.';
+      toast.error(msg, { duration: 4000 });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }, [selectedDate, title, content, mood, saveEntry]);
+
+  // Auto-save logic (every 30 seconds when dirty and non-empty or editing existing entry)
   useEffect(() => {
     if (!isDirty) return;
-    autoSaveRef.current = setTimeout(async () => {
-      await handleSave(true);
+    const hasContent =
+      title.trim().length > 0 ||
+      mood.length > 0 ||
+      content.replace(/<[^>]+>/g, '').trim().length > 0 ||
+      content.includes('<img');
+    if (!hasContent && !currentEntry?._id) return;
+
+    autoSaveRef.current = setTimeout(() => {
+      handleSave(true);
     }, 30000);
     return () => clearTimeout(autoSaveRef.current);
-  }, [isDirty, content, title, mood]);
+  }, [isDirty, content, title, mood, currentEntry?._id, handleSave]);
+
+  // Keyboard shortcut: Ctrl+S / Cmd+S to save instantly
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSave(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSave]);
 
   const markDirty = useCallback(() => setIsDirty(true), []);
 
@@ -124,26 +178,21 @@ export default function DiaryPage() {
     setIsDirty(true);
   }, [mood, editor]);
 
-  const handleSave = async (isAutoSave = false) => {
-    if (!selectedDate) return;
-    setSaving(true);
-    try {
-      await saveEntry({ date: selectedDate, title, content, mood });
-      setIsDirty(false);
-      if (!isAutoSave) toast.success('Entry saved! 💖');
-      else toast.success('Auto-saved ✨', { duration: 1500, icon: '💾' });
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to save entry.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleDelete = async () => {
     if (!currentEntry?._id) return;
     if (!confirm('Delete this diary entry forever? 🥺')) return;
-    await deleteEntry(currentEntry._id);
+    try {
+      await deleteEntry(currentEntry._id);
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.friendlyMessage || 'Failed to delete entry.');
+    }
   };
+
+  const wordCount = content
+    .replace(/<[^>]+>/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
 
   const displayDate = selectedDate
     ? format(parseISO(selectedDate), 'EEEE, MMMM d, yyyy')
@@ -398,15 +447,22 @@ export default function DiaryPage() {
           />
 
           {/* Footer hints */}
-          <div className="flex items-center justify-between text-xs text-purple-300">
-            <span>
-              {currentEntry?.updatedAt
-                ? `Last saved: ${format(parseISO(currentEntry.updatedAt), 'h:mm a')}`
-                : 'Not saved yet'}
-            </span>
+          <div className="flex items-center justify-between flex-wrap gap-2 text-xs text-purple-300">
+            <div className="flex items-center gap-3">
+              <span>
+                {entryLoading
+                  ? 'Loading entry...'
+                  : currentEntry?.updatedAt
+                    ? `Last saved: ${format(parseISO(currentEntry.updatedAt), 'h:mm a')}`
+                    : 'Not saved yet'}
+              </span>
+              {wordCount > 0 && (
+                <span>· {wordCount} {wordCount === 1 ? 'word' : 'words'}</span>
+              )}
+            </div>
             <span className="flex items-center gap-1">
               <Sparkles size={11} />
-              Auto-saves every 30 seconds
+              Auto-saves every 30s · Ctrl/⌘+S
             </span>
           </div>
         </motion.div>

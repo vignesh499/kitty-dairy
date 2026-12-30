@@ -9,10 +9,12 @@ import Highlight from '@tiptap/extension-highlight';
 import Placeholder from '@tiptap/extension-placeholder';
 import Image from '@tiptap/extension-image';
 import { FontSize } from './FontSize';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
+import { compressImage } from '../../utils/compressImage';
 import {
   Bold, Italic, Underline as UnderlineIcon, AlignLeft, AlignCenter,
-  AlignRight, Highlighter, List, ListOrdered, Undo, Redo, Image as ImageIcon, ChevronDown
+  AlignRight, Highlighter, List, ListOrdered, Undo, Redo, Image as ImageIcon, Loader2
 } from 'lucide-react';
 
 const FONTS = [
@@ -80,26 +82,38 @@ export default function RichTextEditor({ content, onChange, onEditorReady }) {
   });
 
   const fileInputRef = useRef(null);
+  const [uploadingImg, setUploadingImg] = useState(false);
 
-  const handleImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        // Just fail silently or use a generic alert since we didn't import toast here
-        alert('Image must be less than 5MB!');
-        return;
+  const handleImageUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length || !editor) return;
+
+    setUploadingImg(true);
+    try {
+      let added = 0;
+      for (const file of files) {
+        if (!file.type.startsWith('image/')) {
+          toast.error(`${file.name} is not an image.`);
+          continue;
+        }
+        if (file.size > 15 * 1024 * 1024) {
+          toast.error(`${file.name} is too large (max 15MB).`);
+          continue;
+        }
+        const compressed = await compressImage(file, { maxWidth: 1200, maxHeight: 1200, quality: 0.8 });
+        editor.chain().focus().setImage({ src: compressed }).run();
+        added++;
       }
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        editor.chain().focus().setImage({ src: event.target.result }).run();
-      };
-      reader.readAsDataURL(file);
+      if (added > 0) {
+        toast.success(added === 1 ? 'Photo added! 📸' : `${added} photos added! 📸`);
+      }
+    } catch {
+      toast.error('Could not add photo. Please try another image.');
+    } finally {
+      setUploadingImg(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
-    // Reset input
-    if (fileInputRef.current) fileInputRef.current.value = '';
   };
-
-
 
   // Pass editor up
   useEffect(() => {
@@ -108,10 +122,10 @@ export default function RichTextEditor({ content, onChange, onEditorReady }) {
     }
   }, [editor, onEditorReady]);
 
-  // Sync external content changes
+  // Sync external content changes (TipTap v3 expects options object { emitUpdate: false })
   useEffect(() => {
     if (editor && content !== undefined && editor.getHTML() !== content) {
-      editor.commands.setContent(content || '', false);
+      editor.commands.setContent(content || '', { emitUpdate: false });
     }
   }, [content, editor]);
 
@@ -207,19 +221,21 @@ export default function RichTextEditor({ content, onChange, onEditorReady }) {
 
         <div className="w-px h-5 bg-pink-200 mx-1" />
 
-        {/* Image Upload */}
-        <input 
-          type="file" 
-          accept="image/*" 
-          ref={fileInputRef} 
-          onChange={handleImageUpload} 
-          className="hidden" 
+        {/* Image Upload (supports multiple photos + auto-compression) */}
+        <input
+          type="file"
+          accept="image/*"
+          multiple
+          ref={fileInputRef}
+          onChange={handleImageUpload}
+          className="hidden"
         />
         <ToolbarButton
           onClick={() => fileInputRef.current?.click()}
-          title="Insert Image"
+          disabled={uploadingImg}
+          title="Insert Photo(s)"
         >
-          <ImageIcon size={15} />
+          {uploadingImg ? <Loader2 size={15} className="animate-spin" /> : <ImageIcon size={15} />}
         </ToolbarButton>
 
         <div className="w-px h-5 bg-pink-200 mx-1" />

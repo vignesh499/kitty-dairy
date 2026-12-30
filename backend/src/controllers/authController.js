@@ -4,6 +4,9 @@ const User = require('../models/User');
 
 // Generate JWT Token
 const generateToken = (id) => {
+  if (!process.env.JWT_SECRET) {
+    throw new Error('Server auth configuration is missing (JWT_SECRET).');
+  }
   return jwt.sign({ id }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRES_IN || '30d',
   });
@@ -15,7 +18,11 @@ const generateToken = (id) => {
 const signup = async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
-    return res.status(400).json({ success: false, errors: errors.array() });
+    return res.status(400).json({
+      success: false,
+      message: errors.array()[0]?.msg || 'Invalid input.',
+      errors: errors.array(),
+    });
   }
 
   const { name, email, password } = req.body;
@@ -38,11 +45,19 @@ const signup = async (req, res) => {
         name: user.name,
         email: user.email,
         preferences: user.preferences,
+        hasPin: false,
       },
     });
   } catch (error) {
     console.error('Signup error:', error);
-    res.status(500).json({ success: false, message: error.message || 'Server error. Please try again.' });
+    if (error.code === 11000) {
+      return res.status(409).json({ success: false, message: 'An account with this email already exists.' });
+    }
+    if (error.name === 'ValidationError') {
+      const msg = Object.values(error.errors || {})[0]?.message || 'Validation failed.';
+      return res.status(400).json({ success: false, message: msg });
+    }
+    res.status(500).json({ success: false, message: 'Server error. Please try again.' });
   }
 };
 
@@ -52,13 +67,17 @@ const signup = async (req, res) => {
 const login = async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
-    return res.status(400).json({ success: false, errors: errors.array() });
+    return res.status(400).json({
+      success: false,
+      message: errors.array()[0]?.msg || 'Invalid input.',
+      errors: errors.array(),
+    });
   }
 
   const { email, password } = req.body;
 
   try {
-    const user = await User.findOne({ email }).select('+password');
+    const user = await User.findOne({ email }).select('+password +pin');
     if (!user || !(await user.comparePassword(password))) {
       return res.status(401).json({ success: false, message: 'Invalid email or password.' });
     }
@@ -88,7 +107,10 @@ const login = async (req, res) => {
 // @access  Private
 const getMe = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id);
+    const user = await User.findById(req.user.id).select('+pin');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
     res.json({
       success: true,
       user: {
@@ -96,10 +118,11 @@ const getMe = async (req, res) => {
         name: user.name,
         email: user.email,
         preferences: user.preferences,
-        hasPin: !!(await User.findById(req.user.id).select('+pin')).pin,
+        hasPin: !!user.pin,
       },
     });
   } catch (error) {
+    console.error('GetMe error:', error);
     res.status(500).json({ success: false, message: 'Server error.' });
   }
 };
@@ -109,12 +132,39 @@ const getMe = async (req, res) => {
 // @access  Private
 const updatePreferences = async (req, res) => {
   try {
-    const preferences = req.body.preferences || req.body;
+    const incoming = req.body.preferences || req.body || {};
+    const allowedKeys = [
+      'theme',
+      'backgroundType',
+      'backgroundColor',
+      'backgroundGradient',
+      'backgroundImage',
+      'fontFamily',
+      'fontSize',
+    ];
+
+    const update = {};
+    for (const key of allowedKeys) {
+      if (incoming[key] !== undefined) {
+        if (key === 'fontSize') {
+          const size = Number(incoming[key]);
+          if (Number.isFinite(size)) {
+            update[`preferences.${key}`] = Math.min(48, Math.max(12, size));
+          }
+        } else {
+          update[`preferences.${key}`] = incoming[key];
+        }
+      }
+    }
+
     const user = await User.findByIdAndUpdate(
       req.user.id,
-      { preferences },
-      { new: true, runValidators: true }
+      { $set: update },
+      { returnDocument: 'after', runValidators: true }
     );
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
     res.json({
       success: true,
       message: 'Preferences saved!',
@@ -122,6 +172,10 @@ const updatePreferences = async (req, res) => {
     });
   } catch (error) {
     console.error('Preferences update error:', error);
+    if (error.name === 'ValidationError') {
+      const msg = Object.values(error.errors || {})[0]?.message || 'Invalid preferences.';
+      return res.status(400).json({ success: false, message: msg });
+    }
     res.status(500).json({ success: false, message: 'Server error.' });
   }
 };
@@ -136,10 +190,14 @@ const setPin = async (req, res) => {
       return res.status(400).json({ success: false, message: 'PIN must be exactly 4 digits.' });
     }
     const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
     user.pin = pin;
     await user.save();
     res.json({ success: true, message: 'PIN set successfully!' });
   } catch (error) {
+    console.error('Set PIN error:', error);
     res.status(500).json({ success: false, message: 'Server error.' });
   }
 };
@@ -151,6 +209,9 @@ const verifyPin = async (req, res) => {
   try {
     const { pin } = req.body;
     const user = await User.findById(req.user.id).select('+pin');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
     if (!user.pin) {
       return res.status(400).json({ success: false, message: 'No PIN set.' });
     }
@@ -160,6 +221,7 @@ const verifyPin = async (req, res) => {
     }
     res.json({ success: true, message: 'PIN verified!' });
   } catch (error) {
+    console.error('Verify PIN error:', error);
     res.status(500).json({ success: false, message: 'Server error.' });
   }
 };

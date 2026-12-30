@@ -22,7 +22,7 @@ export default function LoginPage() {
       toast.success(data.message || 'Welcome back! 💖');
       navigate('/diary');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Login failed. Please try again.');
+      toast.error(err.response?.data?.message || err.friendlyMessage || 'Login failed. Please try again.');
     } finally {
       setLoading(false);
     }

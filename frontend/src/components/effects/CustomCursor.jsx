@@ -37,30 +37,38 @@ export default function CustomCursor() {
     // Local variables — never touch React state here
     let x = -100, y = -100;
     let shown = false;
-    let rafId;
+    let rafId = null;
 
+    const flush = () => {
+      el.style.transform = `translate3d(${x - 10}px, ${y - 10}px, 0)`;
+      rafId = null;
+    };
+
+    // Only schedule RAF when the mouse actually moves (zero idle CPU!)
     const onMove = (e) => {
       x = e.clientX;
       y = e.clientY;
-      // Show on first move — direct DOM manipulation, no setState
       if (!shown) {
         el.style.opacity = '1';
         shown = true;
       }
+      if (rafId === null) {
+        rafId = requestAnimationFrame(flush);
+      }
+    };
+
+    const onLeave = () => {
+      el.style.opacity = '0';
+      shown = false;
     };
 
     window.addEventListener('mousemove', onMove, { passive: true });
-
-    // Continuous RAF loop — direct style update, no React involvement
-    const tick = () => {
-      el.style.transform = `translate(${x - 10}px, ${y - 10}px)`;
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
+    document.addEventListener('mouseleave', onLeave);
 
     return () => {
       window.removeEventListener('mousemove', onMove);
-      cancelAnimationFrame(rafId);
+      document.removeEventListener('mouseleave', onLeave);
+      if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, []); // Runs once, manages its own state via closures
 

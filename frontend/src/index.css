@@ -320,7 +320,7 @@ body[data-theme="dark"] .ProseMirror img:hover {
 }
 
 /* Dot only shows when there's an entry but no mood emoji */
-.kitty-day.has-entry::after {
+.kitty-day.has-entry:not(.has-mood)::after {
   content: '';
   position: absolute;
   bottom: 2px;
@@ -332,7 +332,7 @@ body[data-theme="dark"] .ProseMirror img:hover {
   background: #f472b6;
 }
 
-.kitty-day.today.has-entry::after {
+.kitty-day.today.has-entry:not(.has-mood)::after {
   background: white;
 }
 

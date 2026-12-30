@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -24,6 +24,11 @@ export default function Sidebar({ collapsed, setCollapsed }) {
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
+  // Fetch mood calendar dates for the current month on mount
+  useEffect(() => {
+    fetchCalendarDates(currentMonth.getMonth() + 1, currentMonth.getFullYear());
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const getDaysInMonth = (date) => {
     const year = date.getFullYear();
     const month = date.getMonth();
@@ -35,18 +40,18 @@ export default function Sidebar({ collapsed, setCollapsed }) {
     return days;
   };
 
-  const changeMonth = async (dir) => {
+  const changeMonth = (dir) => {
     const newMonth = new Date(currentMonth);
     newMonth.setMonth(newMonth.getMonth() + dir);
     setCurrentMonth(newMonth);
-    await fetchCalendarDates(newMonth.getMonth() + 1, newMonth.getFullYear());
+    fetchCalendarDates(newMonth.getMonth() + 1, newMonth.getFullYear());
   };
 
-  const handleDayClick = async (day) => {
+  const handleDayClick = (day) => {
     if (!day) return;
     const dateStr = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     setSelectedDate(dateStr);
-    await fetchEntryByDate(dateStr);
+    fetchEntryByDate(dateStr);
     navigate('/diary');
     setMobileOpen(false);
   };
@@ -190,6 +195,7 @@ export default function Sidebar({ collapsed, setCollapsed }) {
                       ${isToday ? 'today' : ''}
                       ${isSelected && !isToday ? 'selected' : ''}
                       ${hasEntry ? 'has-entry' : ''}
+                      ${mood ? 'has-mood' : ''}
                     `}
                     style={{ fontSize: '0.62rem', minHeight: '30px', flexDirection: 'column', gap: '1px' }}
                     title={mood ? `Mood: ${mood}` : undefined}

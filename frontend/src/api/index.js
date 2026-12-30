@@ -4,6 +4,7 @@ const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 const api = axios.create({
   baseURL: API_BASE,
+  timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -17,14 +18,31 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor — handle 401
+// Response interceptor — handle 401 only for expired/invalid sessions,
+// NOT for wrong password on login/signup or wrong PIN on verify-pin
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const url = error.config?.url || '';
+    const isAuthAttempt =
+      url.includes('/auth/login') ||
+      url.includes('/auth/signup') ||
+      url.includes('/auth/verify-pin');
+
+    if (error.response?.status === 401 && !isAuthAttempt) {
       localStorage.removeItem('kitty_token');
       localStorage.removeItem('kitty_user');
-      window.location.href = '/login';
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login';
+      }
+    }
+
+    // Friendly message when the backend is waking up or unreachable
+    if (!error.response && error.code !== 'ERR_CANCELED') {
+      error.friendlyMessage =
+        error.code === 'ECONNABORTED'
+          ? 'Server took too long to respond. It may be waking up — please try again.'
+          : 'Cannot reach the server. Please check your connection and try again.';
     }
     return Promise.reject(error);
   }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { format, parseISO } from 'date-fns';
@@ -11,6 +11,8 @@ export default function EntriesPage() {
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
   const [activeSearch, setActiveSearch] = useState(searchParams.get('search') || '');
+  const debounceRef = useRef(null);
+  const firstRenderRef = useRef(true);
 
   useEffect(() => {
     const q = searchParams.get('search');
@@ -21,7 +23,24 @@ export default function EntriesPage() {
     } else {
       fetchEntries();
     }
-  }, [searchParams]);
+  }, [searchParams, searchEntries, fetchEntries]);
+
+  // Smooth debounced search-as-you-type
+  useEffect(() => {
+    if (firstRenderRef.current) {
+      firstRenderRef.current = false;
+      return;
+    }
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      const trimmed = searchQuery.trim();
+      if (trimmed === activeSearch) return;
+      setActiveSearch(trimmed);
+      if (trimmed) searchEntries(trimmed);
+      else fetchEntries();
+    }, 300);
+    return () => clearTimeout(debounceRef.current);
+  }, [searchQuery, activeSearch, searchEntries, fetchEntries]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -43,9 +62,9 @@ export default function EntriesPage() {
     navigate('/entries');
   };
 
-  const handleEntryClick = async (entry) => {
+  const handleEntryClick = (entry) => {
     setSelectedDate(entry.date);
-    await fetchEntryByDate(entry.date);
+    fetchEntryByDate(entry.date);
     navigate('/diary');
   };
 

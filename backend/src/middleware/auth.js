@@ -13,6 +13,10 @@ const protect = async (req, res, next) => {
   }
 
   try {
+    if (!process.env.JWT_SECRET) {
+      console.error('JWT_SECRET is missing!');
+      return res.status(500).json({ success: false, message: 'Server auth configuration error.' });
+    }
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(decoded.id).select('-password -pin');
     
@@ -29,6 +33,7 @@ const protect = async (req, res, next) => {
     if (error.name === 'TokenExpiredError') {
       return res.status(401).json({ success: false, message: 'Token expired. Please log in again.' });
     }
+    console.error('Auth middleware error:', error);
     return res.status(500).json({ success: false, message: 'Server error during authentication.' });
   }
 };

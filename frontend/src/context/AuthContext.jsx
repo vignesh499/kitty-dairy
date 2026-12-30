@@ -15,9 +15,18 @@ export const AuthProvider = ({ children }) => {
     try {
       const { data } = await authAPI.getMe();
       setUser(data.user);
-    } catch {
-      localStorage.removeItem('kitty_token');
-      localStorage.removeItem('kitty_user');
+      // Returning users without a PIN should go straight to their diary
+      setPinVerified(!data.user.hasPin);
+    } catch (err) {
+      // Only clear token on real auth failures (401/404), not transient network/503 errors
+      if (err.response?.status === 401 || err.response?.status === 404) {
+        localStorage.removeItem('kitty_token');
+        localStorage.removeItem('kitty_user');
+      } else {
+        toast.error(
+          err.response?.data?.message || err.friendlyMessage || 'Could not reach the server. Please refresh in a moment.'
+        );
+      }
     } finally {
       setLoading(false);
     }

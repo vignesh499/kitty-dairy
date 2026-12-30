@@ -4,9 +4,12 @@ import { useDiary } from '../../context/DiaryContext';
 import { useNavigate } from 'react-router-dom';
 import { parseISO, format } from 'date-fns';
 
+const toLocalDateStr = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 /**
  * Computes the current writing streak from all entries.
- * A streak = consecutive days ending at today or yesterday.
+ * A streak = consecutive days ending at today or yesterday (local timezone).
  */
 export function useStreak(entries) {
   return useMemo(() => {
@@ -17,13 +20,13 @@ export function useStreak(entries) {
 
     const today = new Date();
     let streak = 0;
-    let cursor = new Date(today);
+    let cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
 
     // Allow streak to continue if today or yesterday has an entry
-    const todayStr = cursor.toISOString().slice(0, 10);
-    const yesterday = new Date(today);
+    const todayStr = toLocalDateStr(cursor);
+    const yesterday = new Date(cursor);
     yesterday.setDate(yesterday.getDate() - 1);
-    const yestStr = yesterday.toISOString().slice(0, 10);
+    const yestStr = toLocalDateStr(yesterday);
 
     if (!dateSet.has(todayStr) && !dateSet.has(yestStr)) return 0;
 
@@ -31,7 +34,7 @@ export function useStreak(entries) {
     if (!dateSet.has(todayStr)) cursor = yesterday;
 
     while (true) {
-      const s = cursor.toISOString().slice(0, 10);
+      const s = toLocalDateStr(cursor);
       if (dateSet.has(s)) {
         streak++;
         cursor.setDate(cursor.getDate() - 1);
@@ -96,9 +99,9 @@ export function OnThisDay({ entries }) {
 
   if (memories.length === 0) return null;
 
-  const handleClick = async (entry) => {
+  const handleClick = (entry) => {
     setSelectedDate(entry.date);
-    await fetchEntryByDate(entry.date);
+    fetchEntryByDate(entry.date);
     navigate('/diary');
   };
 
